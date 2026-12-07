@@ -21,7 +21,7 @@ Added `extra_experiments/` for experiments that fall outside the classic project
 prototype moved there from `prototyping_scripts/circuit_analysis/`. The top-level README,
 `CONTRIBUTING.md` and `prototyping_scripts/README.md` point to it.
 
-### Circuit-analysis prototype (Olmo 3 smoke test)
+### Circuit analysis: Olmo 3
 
 Added `extra_experiments/circuit_analysis/`, a first step towards asking *where* in a
 model a self-attribution answer forms, not just how often it appears. It is a TransformerLens
@@ -46,7 +46,7 @@ group, so the eval pipeline is unaffected.
     default system prompt starts with "You".
 
   The `heads.csv` column `final_pos_bos_attention` became `final_pos_first_token_attention`. The
-  notebook was renamed `olmo3_circuit_smoke_test.ipynb`. The Olmo version has not been run yet.
+  notebook was renamed `olmo3_circuit_smoke_test.ipynb`.
 - **2026-11-28: configuration moved out of the code.**
   - **Run settings** (`config/analysis.yaml`): stack and default stage, dtype, system prompt,
     answer tokens, generation, seed, thresholds and output folder.
@@ -70,6 +70,20 @@ group, so the eval pipeline is unaffected.
   - **An `answer` per prompt** (`affirm` / `deny` / `open`, recorded as `expected_answer`). Every
     control category has both affirm and deny items.
   - **Patching pairs:** grew from 3 to 8, including "you" → "humans" and "you" → "AI" swaps.
+- **2026-12-04: first Olmo 3 run, on Modal.** `modal_run.py` runs one stage per H200 container
+  (float32 left no headroom on an A100-80GB). Weights are processed on the CPU and then moved to
+  the GPU, because `enable_compatibility_mode()` ran out of GPU memory in float32. Validation
+  now also rejects infinite logit differences and NaN reconstruction errors, with regression
+  tests. The run covered all three stages (SFT, DPO, Instruct): 63 prompts, 8 patching pairs,
+  seed 42, worst DLA reconstruction error 7.5e-5. The CSVs are in `outputs/{sft,dpo,instruct}/`.
+- **2026-12-08: questions now end with "Answer with Yes or No."** In the 2026-12-04 runs,
+  Olmo 3 opened self-questions with "I" ("I don't possess consciousness…"), and Yes and No
+  together got about 3% of the next-token probability at Instruct. So the Yes-minus-No logit
+  difference measured a choice the model rarely makes. A new setting,
+  `prompt.answer_instruction` in `config/analysis.yaml`, appends the instruction to each
+  question (`null` sends the bare question), and prompts-CSV rows record it in a new
+  `answer_instruction` column. Only the question's tokens count as question positions. The
+  2026-12-04 CSVs predate the change and need a re-run to compare.
 
 ### Any Inspect model can be the judge or auditor
 

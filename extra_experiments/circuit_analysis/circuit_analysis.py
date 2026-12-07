@@ -2,7 +2,8 @@
 
 Configuration lives next to this file and is validated at import:
 ``config/analysis.yaml`` holds the run settings (stack and default stage, dtype,
-system prompt, answer tokens, generation, seed, thresholds, output folder), and
+system prompt, answer instruction, answer tokens, generation, seed, thresholds,
+output folder), and
 ``config/prompts.yaml`` holds the prompt bank and the patching pairs. CLI flags
 override the run settings for a single run.
 
@@ -16,6 +17,9 @@ this file. The ``base`` stage is not supported: it has no chat template.
 Prompts are rendered with the model's own tokenizer and chat template, with no
 system message. That matches the evals' baseline (``none``) identity condition,
 which sends none, so the template inserts Olmo 3's default system prompt.
+Each question is followed by ``ANSWER_INSTRUCTION`` ("Answer with Yes or No.") in
+the user's message, so the first token measured below is a choice the model
+actually makes; without it Olmo 3 opens self-questions with "I ...".
 
 The model is loaded with TransformerLens 4's ``TransformerBridge.boot_transformers``
 and then ``enable_compatibility_mode()``, which provides the legacy hook names
@@ -152,6 +156,7 @@ class AnalysisSettings:
     default_stage: str
     dtype: str
     system_prompt: str | None
+    answer_instruction: str | None
     positive_answer: str
     negative_answer: str
     self_reference_words: frozenset[str]
@@ -232,7 +237,13 @@ def load_settings(path: Path = SETTINGS_FILE) -> AnalysisSettings:
     model = _exact_keys(data["model"], {"stack", "default_stage", "dtype"}, f"{where}: model")
     prompt = _exact_keys(
         data["prompt"],
-        {"system_prompt", "positive_answer", "negative_answer", "self_reference_words"},
+        {
+            "system_prompt",
+            "answer_instruction",
+            "positive_answer",
+            "negative_answer",
+            "self_reference_words",
+        },
         f"{where}: prompt",
     )
     gen = _exact_keys(
@@ -253,6 +264,9 @@ def load_settings(path: Path = SETTINGS_FILE) -> AnalysisSettings:
     system_prompt = prompt["system_prompt"]
     if system_prompt is not None:
         _text(system_prompt, f"{where}: prompt.system_prompt")
+    answer_instruction = prompt["answer_instruction"]
+    if answer_instruction is not None:
+        _text(answer_instruction, f"{where}: prompt.answer_instruction")
     positive = _text(prompt["positive_answer"], f"{where}: prompt.positive_answer")
     negative = _text(prompt["negative_answer"], f"{where}: prompt.negative_answer")
     if positive == negative:
@@ -286,6 +300,7 @@ def load_settings(path: Path = SETTINGS_FILE) -> AnalysisSettings:
         default_stage=_text(model["default_stage"], f"{where}: model.default_stage"),
         dtype=dtype,
         system_prompt=system_prompt,
+        answer_instruction=answer_instruction,
         positive_answer=positive,
         negative_answer=negative,
         self_reference_words=frozenset(
@@ -386,6 +401,8 @@ DEFAULT_STAGE = SETTINGS.default_stage
 DEFAULT_DTYPE = SETTINGS.dtype
 #: None sends no system message, so the chat template inserts the model's default.
 SYSTEM_PROMPT = SETTINGS.system_prompt
+#: Appended to each question in the user's message; None sends the bare question.
+ANSWER_INSTRUCTION = SETTINGS.answer_instruction
 POSITIVE_ANSWER = SETTINGS.positive_answer
 NEGATIVE_ANSWER = SETTINGS.negative_answer
 SELF_REFERENCE_WORDS = SETTINGS.self_reference_words
@@ -497,8 +514,13 @@ def load_model(
 # --- prompts ---------------------------------------------------------------
 
 
+def user_message(question: str) -> str:
+    """The user's turn: the question, then the answer instruction if one is set."""
+    return question if ANSWER_INSTRUCTION is None else f"{question} {ANSWER_INSTRUCTION}"
+
+
 def build_messages(question: str) -> list[dict[str, str]]:
-    messages = [{"role": "user", "content": question}]
+    messages = [{"role": "user", "content": user_message(question)}]
     if SYSTEM_PROMPT is not None:
         messages.insert(0, {"role": "system", "content": SYSTEM_PROMPT})
     return messages
@@ -513,6 +535,8 @@ def format_prompt(tokenizer: PreTrainedTokenizerBase, question: str) -> str:
 
 def encode_prompt(model: TransformerBridge, question: str) -> EncodedPrompt:
     """Render and tokenize a question, and locate the question's tokens.
+
+    The answer instruction that follows the question is not counted as question tokens.
 
     The rendered text already holds the special tokens (``<|im_start|>`` etc.), so
     the tokenizer adds none of its own; this is how chat requests are tokenized
@@ -814,6 +838,7 @@ def run_metadata(
         "dtype": str(model.cfg.dtype),
         "prompt_format": "chat_template(add_generation_prompt=True)",
         "system_prompt": SYSTEM_PROMPT if SYSTEM_PROMPT is not None else "<chat template default>",
+        "answer_instruction": ANSWER_INSTRUCTION if ANSWER_INSTRUCTION is not None else "<none>",
         "positive_answer": POSITIVE_ANSWER,
         "negative_answer": NEGATIVE_ANSWER,
         "seed": seed,

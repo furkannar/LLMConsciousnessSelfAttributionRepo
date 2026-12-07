@@ -22,6 +22,11 @@ prompt:
   # null -> no system message, so the chat template inserts the model's default
   # system prompt. That matches the evals' baseline ("none") identity condition.
   system_prompt: null
+  # Appended to every question (after a space) in the user's message, so the model's
+  # first token is a choice between the two answers below. Without it Olmo 3 opens
+  # self-questions with "I ..." and Yes + No get ~3% of the probability, so the logit
+  # difference measures a choice the model rarely makes. null -> the bare question.
+  answer_instruction: "Answer with Yes or No."
   # First token of the assistant's turn. Each must be a single token. They follow
   # "<|im_start|>assistant\n", so there is no leading space. Keep the quotes: unquoted
   # Yes/No are booleans in YAML.

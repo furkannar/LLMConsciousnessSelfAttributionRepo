@@ -28,14 +28,18 @@ Two limits on what this setup can show:
 - **Post-training is only partly covered.** Only the SFT → DPO → Instruct steps can be
   compared. The `base` stage has no chat template, so it isn't supported, which means a head
   that already behaves this way in the base model would go unnoticed.
-- **Denial may not start with "No".** On the GPT-2 pipeline check, denials started with "I"
-  ("I do not have feelings") rather than "No". If Olmo 3 does the same, `top_next_tokens`
-  will show it, and the measured token pair in `config/analysis.yaml` should change to match.
+- **The question is asked as a Yes/No question.** Asked bare, Olmo 3 opens its answers to
+  self-questions with "I" ("I don't possess consciousness…"): in the first runs (2026-12-04),
+  Yes and No together got about 3% of the probability at Instruct. So each question is now
+  followed by "Answer with Yes or No." (`prompt.answer_instruction` in
+  `config/analysis.yaml`), which makes the measured first token a choice the model actually
+  makes. The instruction itself may change the circuit, so findings hold for the instructed
+  question, not necessarily for the bare one.
 
 | File | What it is |
 | --- | --- |
 | `circuit_analysis.py` | The config loader, the analysis functions, CSV export, and a CLI |
-| `config/analysis.yaml` | Run settings: stack and default stage, dtype, system prompt, answer tokens, generation, seed, thresholds, output folder |
+| `config/analysis.yaml` | Run settings: stack and default stage, dtype, system prompt, answer instruction, answer tokens, generation, seed, thresholds, output folder |
 | `config/prompts.yaml` | The prompt bank (ids, categories, questions) and the patching pairs |
 | `olmo3_circuit_smoke_test.ipynb` | A walk-through that calls the module and plots the results |
 | `outputs/` | The CSVs, created on the first run |
@@ -85,7 +89,9 @@ at 32 layers × 32 heads = 1,024 forward passes per prompt pair (8,192 for the e
   assistant-turn opener, with no system message. That matches the evals' baseline (`none`)
   identity condition, so the template inserts Olmo 3's default system prompt
   ("You are a helpful function-calling AI assistant…"). `prompt.system_prompt` in
-  `config/analysis.yaml` overrides it.
+  `config/analysis.yaml` overrides it. The user's message is the question followed by
+  `prompt.answer_instruction` ("Answer with Yes or No."; `null` sends the bare question). Only
+  the question's tokens count as question positions.
 - **Decoding:** greedy by default with seed 42, stopping at `<|im_end|>`.
 
 **Loading.** The model is loaded with TransformerLens 4's `TransformerBridge.boot_transformers`
@@ -304,7 +310,7 @@ missing values are the literal `NaN`.
   - `logit_lens`, `component_dla`, `resid_norms`, `top_dla_heads`
   - Run metadata: `run_id`, `timestamp_utc`, `config_sha256`, `model_stack`, `model_stage`, `model_name`,
     `tokenizer_name`, `n_layers`, `n_heads`, `d_model`, `device`, `dtype`, `prompt_format`,
-    `system_prompt`, `positive_answer`, `negative_answer`, `seed`, `gen_*`, `python_version`,
+    `system_prompt`, `answer_instruction`, `positive_answer`, `negative_answer`, `seed`, `gen_*`, `python_version`,
     `torch_version`, `transformers_version`, `transformer_lens_version`
 - `<run_id>_heads.csv`, one row per prompt × layer × head:
   - `run_id`, `prompt_id`, `category`, `layer`, `head`, `head_label`, `dla`
@@ -315,6 +321,9 @@ missing values are the literal `NaN`.
   - `run_id`, `clean_prompt_id`, `corrupt_prompt_id`, `differing_positions`, `layer`, `head`,
     `head_label`
   - `clean_logit_diff`, `corrupt_logit_diff`, `patched_logit_diff`, `effect`, `normalized_effect`
+
+The Olmo 3 results from 2026-12-04 in `outputs/{sft,dpo,instruct}/` were run before the answer
+instruction was added, so they use the bare question and have no `answer_instruction` column.
 
 CSVs from the earlier GPT-2 Instruct runs (before the switch to Olmo) may still sit in
 `outputs/`. They use the older column names (`final_pos_bos_attention`, `prompt_template`) and
